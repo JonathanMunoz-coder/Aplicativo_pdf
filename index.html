@@ -1,0 +1,50 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mesa PDF</title>
+<style>
+:root{color-scheme:light dark;--a:light-dark(#1f5c4a,#7fd0b4);--l:light-dark(#d5ddd9,#38433f)}
+body{font:16px/1.5 system-ui,sans-serif;max-width:860px;margin:auto;padding:16px}
+h1 a{color:var(--a);text-decoration:none}h2{font-size:1rem;border-bottom:1px solid var(--l)}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+button,input,select{font:inherit;padding:10px;border:1px solid var(--l);border-radius:6px;background:Canvas;color:CanvasText;max-width:100%}
+.g button{text-align:left;cursor:pointer}button:focus-visible,button:hover{border-color:var(--a)}
+label{display:block;margin:12px 0}label>*{display:block;width:100%;box-sizing:border-box}
+.go{background:var(--a);color:Canvas}progress{width:100%}li{overflow-wrap:anywhere}li button{padding:2px 9px;margin-left:4px}
+</style>
+<h1><a href="">Mesa PDF</a></h1><main id="m">Cargando…</main>
+<script>
+const $=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e};
+const m=document.getElementById('m');let T=[];
+fetch('/tools').then(r=>r.json()).then(t=>{T=t;home()}).catch(()=>m.textContent='No se pudo conectar. Compruebe que la aplicación sigue abierta y recargue.');
+function home(){m.replaceChildren($('p',{},'Elija una tarea, añada el archivo y descargue el resultado.'));
+ for(const g of new Set(T.map(t=>t.group)))m.append($('h2',{},g),$('div',{className:'g'},...T.filter(t=>t.group==g).map(t=>$('button',{onclick:()=>view(t)},t.name))));
+ m.append($('h2',{},'Automatizar'),$('button',{onclick:()=>view()},'Crear flujo de trabajo'))}
+function fields(t){const get={};const els=t.fields.map(([n,l,type,d])=>{
+ const i=type=='select'?$('select',{},...d.map(v=>$('option',{},v))):$('input',{type,value:d});get[n]=i;return $('label',{},l,i)});
+ return{el:$('div',{},...els),step:()=>({id:t.id,params:Object.fromEntries(Object.entries(get).map(([k,i])=>[k,i.value]))})}}
+function view(t){
+ let files=[],steps=[];const flow=!t,accept=flow?'.pdf':t.accept,multi=!flow&&t.multi;
+ const list=$('ol'),msg=$('p',{role:'status'}),bar=$('progress',{hidden:true,max:100}),result=$('p'),box=$('div');
+ const draw=()=>list.replaceChildren(...files.map((f,i)=>$('li',{},f.name,
+  ...(i?[$('button',{ariaLabel:'Subir',onclick:()=>{files.splice(i-1,0,...files.splice(i,1));draw()}},'↑')]:[]),
+  $('button',{ariaLabel:'Quitar',onclick:()=>{files.splice(i,1);draw()}},'✕'))));
+ const input=$('input',{type:'file',accept,multiple:multi,onchange:()=>{files=multi?[...files,...input.files]:[...input.files];input.value='';draw()}});
+ m.replaceChildren($('button',{onclick:home},'Volver'),$('h2',{},flow?'Flujo de trabajo':t.name));
+ if(accept)m.append($('label',{},multi?'1. Añada los archivos (en este orden)':'1. Elija el archivo',input),list);
+ if(flow){const ch=T.filter(x=>x.chain),sel=$('select',{},...ch.map(x=>$('option',{value:x.id},x.name)));
+  m.append($('label',{},'2. Añada pasos en orden',sel),$('button',{onclick:()=>{const x=ch.find(c=>c.id==sel.value),f=fields(x);
+   const d=$('fieldset',{},$('legend',{},x.name),f.el,$('button',{onclick:()=>{steps.splice(steps.indexOf(f),1);d.remove()}},'Quitar paso'));steps.push(f);box.append(d)}},'Añadir paso'),box)}
+ else{const f=fields(t);steps=[f];box.append(f.el);m.append(box)}
+ const go=$('button',{className:'go'},'Procesar');m.append($('p',{},go),bar,msg,result);
+ go.onclick=()=>{
+  result.replaceChildren();if(accept&&!files.length)return msg.textContent='Elija un archivo.';
+  const d=new FormData();files.forEach(f=>d.append('f',f));d.append('steps',JSON.stringify(steps.map(s=>s.step())));
+  const x=new XMLHttpRequest();x.open('POST','/run');x.setRequestHeader('X-App','1');x.responseType='blob';
+  const end=s=>{msg.textContent=s;bar.hidden=true;go.disabled=false};
+  go.disabled=true;bar.hidden=false;bar.value=0;msg.textContent='Subiendo…';
+  x.upload.onprogress=e=>bar.value=e.loaded/e.total*100;
+  x.upload.onload=()=>{bar.removeAttribute('value');msg.textContent='Procesando…'};
+  x.onerror=()=>end('Se perdió la conexión con la aplicación.');
+  x.onload=async()=>{if(x.status!=200)return end(await x.response.text());
+   const name=(x.getResponseHeader('Content-Disposition')||'').match(/filename="?([^";]+)/)?.[1]||'resultado';
+   end('Listo.');result.append($('a',{href:URL.createObjectURL(x.response),download:name},'Descargar '+name))};
+  x.send(d)}}
+</script>
